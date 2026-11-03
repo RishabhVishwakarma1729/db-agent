@@ -2,7 +2,7 @@
 agent_pool.py — Lazy singleton for the Database and DatabaseAgent.
 
 Why a singleton?
-  Creating a Groq client and opening a DB connection on every HTTP request would
+  Creating an LLM client and opening a DB connection on every HTTP request would
   be slow and wasteful. Instead, we initialise once on the first request and reuse
   the same objects for the lifetime of the Django process.
 
@@ -27,14 +27,23 @@ class _Pool:
         self.db: Database | None = None          # SQLite wrapper (initialised on first use)
         self.agent: DatabaseAgent | None = None  # ReAct agent (initialised on first use)
 
+    def get_db(self) -> Database:
+        """
+        Return the shared Database without touching the LLM. The schema sidebar uses
+        this, so it still loads even when the model is misconfigured or unreachable.
+        """
+        if self.db is None:
+            self.db = Database()                 # open the SQLite file
+        return self.db
+
     def get(self) -> "_Pool":
         """
         Return self after ensuring both db and agent are initialised.
         Calling get() multiple times is safe — subsequent calls are a cheap None check.
+        Raises RuntimeError (with a plain-English fix) if no LLM is configured.
         """
         if self.agent is None:
-            self.db    = Database()              # open the SQLite file
-            self.agent = DatabaseAgent(db=self.db)  # create the Groq client + validator
+            self.agent = DatabaseAgent(db=self.get_db())  # create the LLM client + validator
         return self
 
 

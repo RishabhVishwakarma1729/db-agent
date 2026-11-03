@@ -1,28 +1,38 @@
 """
-agent.py — Core ReAct agent loop built from scratch using Groq's function-calling API.
+agent.py — Core ReAct agent loop built from scratch using the OpenAI-style function-calling API.
 
 ReAct (Reasoning + Acting) is an agentic pattern where the LLM alternates between:
   - Reasoning: deciding which tool to call next
   - Acting: executing the tool and observing the result
 The loop continues until the LLM produces a final text answer (no more tool calls).
+
+The loop does not care where the model runs. src/llm.py picks a cloud model (Groq)
+or a local one (for example Ollama) from environment variables.
 """
 
 import json                          # parse tool-call arguments from the LLM response
-import os                            # read GROQ_API_KEY from environment
 from collections import OrderedDict  # LRU-style eviction for the session store
-from dataclasses import dataclass, field  # lightweight value objects (no ORM needed)
+from dataclasses import dataclass, field, replace  # lightweight value objects (no ORM needed)
 
-from groq import Groq, BadRequestError   # Groq SDK — wraps the REST API
+from openai import BadRequestError   # raised when the server rejects a request (e.g. a malformed tool call)
 
 from src.database import Database    # our SQLite connection layer
+from src.llm import LLMConfig, load_config, make_client   # which model to call, and how
 from src.validator import SQLValidator   # blocks destructive SQL before execution
 from src.tools import TOOL_DEFINITIONS, execute_tool  # tool schemas + dispatcher
 
 # Safety cap: stop the loop after this many LLM calls to avoid infinite loops
 MAX_ITERATIONS = 10
 
-# Default model — llama-3.3-70b-versatile supports reliable function/tool calling
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+# Grounding guard. Some models (seen with gpt-oss-120b on "how many orders per month?")
+# look at the schema and three sample rows, then answer with numbers they made up and
+# never run a query. If a conversation has not executed a single run_sql yet and the
+# model tries to give a final answer, we send this reminder instead of accepting it.
+# At most MAX_NUDGES reminders per question; the reminder is removed from the stored
+# history afterwards so it never confuses a follow-up question.
+NUDGE_TEXT = ("You have not queried the database yet, so any numbers in your answer would be guesses. "
+              "Call run_sql with a SELECT that answers the question, then reply using its real results.")
+MAX_NUDGES = 2
 
 # Conversation memory bounds — keeps per-session history from growing unbounded
 # in this single-process, in-memory store (fine for a portfolio demo; a real
@@ -78,7 +88,7 @@ class AgentResponse:
 
 class DatabaseAgent:
     """
-    Wraps the Groq LLM in a ReAct loop that can query an SQLite database.
+    Wraps an LLM (cloud or local) in a ReAct loop that can query an SQLite database.
 
     On each iteration:
       1. Send the full conversation history to the LLM.
@@ -86,12 +96,17 @@ class DatabaseAgent:
       3. If the LLM returns plain text → that is the final answer, return it.
     """
 
-    def __init__(self, db: Database | None = None, model: str = DEFAULT_MODEL):
+    def __init__(self, db: Database | None = None, model: str | None = None,
+                 config: LLMConfig | None = None):
         self.db = db or Database()              # reuse an existing DB connection or create one
         self.validator = SQLValidator()          # validates every query before it runs
-        # Initialise the Groq client — reads GROQ_API_KEY from os.environ
-        self.client = Groq(api_key=os.environ["GROQ_API_KEY"])
-        self.model = model                       # can be overridden per-request
+        # Which model and server to use comes from environment variables (src/llm.py).
+        # `config` lets tests or other callers pass their own; `model` overrides just the name.
+        self.config = config or load_config()
+        if model:
+            self.config = replace(self.config, model=model)
+        self.client = make_client(self.config)   # OpenAI-compatible client for Groq or a local server
+        self.model = self.config.model
 
         # Per-session conversation history so follow-up questions ("now break that
         # down by month") can refer back to earlier turns. OrderedDict gives us
@@ -145,13 +160,26 @@ class DatabaseAgent:
         # guesses at table/column names instead of using the real schema.
         has_tool_context = any(m["role"] == "tool" for m in messages)
 
+        # Has this conversation ever actually run a SQL query? (The grounding guard
+        # below only applies until it has, so follow-up questions are not nagged.)
+        had_sql_before = any(
+            tc["function"]["name"] == "run_sql"
+            for m in messages if m["role"] == "assistant"
+            for tc in m.get("tool_calls", [])
+        )
+        ran_sql = False      # did THIS question run a query yet?
+        nudges = 0           # how many grounding reminders have been sent for this question
+        force_next = False   # require a real tool call on the next round (set after a reminder)
+
         # ── ReAct loop ────────────────────────────────────────────────────────
         for iteration in range(MAX_ITERATIONS):
             # Only force a tool call on the first turn of a session with no
             # prior grounding — once real schema/data is in context (this turn
             # or an earlier one), let the model decide freely, including
             # answering a follow-up from memory with no new tool call at all.
-            force_tool_call = iteration == 0 and not has_tool_context
+            # A grounding reminder (see NUDGE_TEXT) also forces the next call.
+            force_tool_call = (iteration == 0 and not has_tool_context) or force_next
+            force_next = False
 
             # Send the full conversation history to the LLM
             try:
@@ -167,7 +195,8 @@ class DatabaseAgent:
                 # Groq occasionally rejects a malformed tool call the model emitted
                 # (code "tool_use_failed") before we ever see a message to recover
                 # from. Retry once forcing plain text so one bad generation can't
-                # crash the whole request.
+                # crash the whole request. (Local servers don't use this code, so
+                # for them the original error is re-raised.)
                 if getattr(e, "code", None) != "tool_use_failed" and \
                    "tool_use_failed" not in str(e):
                     raise
@@ -185,7 +214,15 @@ class DatabaseAgent:
 
             # ── No tool calls → LLM has produced its final answer ─────────────
             if not msg.tool_calls:
+                # Grounding guard: refuse an answer that never touched the data.
+                if not ran_sql and not had_sql_before and nudges < MAX_NUDGES:
+                    nudges += 1
+                    messages.append({"role": "user", "content": NUDGE_TEXT})
+                    force_next = True
+                    continue
+
                 messages.append({"role": "assistant", "content": msg.content or ""})
+                messages[:] = [m for m in messages if m.get("content") != NUDGE_TEXT]   # keep history clean
                 self._trim_history(messages)
                 return AgentResponse(
                     answer=msg.content or "No answer generated.",
@@ -225,6 +262,7 @@ class DatabaseAgent:
 
                 # Track SQL queries and the latest data rows for the UI
                 if tc.function.name == "run_sql":
+                    ran_sql = True                               # this question is now grounded in real data
                     if "query" in args:
                         sql_queries.append(args["query"])    # save each executed SQL
                     if result.get("data"):
@@ -250,6 +288,7 @@ class DatabaseAgent:
                 )
 
         # ── Reached MAX_ITERATIONS without a final answer ────────────────────
+        messages[:] = [m for m in messages if m.get("content") != NUDGE_TEXT]   # keep history clean
         self._trim_history(messages)
         return AgentResponse(
             answer="Reached the maximum number of reasoning steps without a final answer. "

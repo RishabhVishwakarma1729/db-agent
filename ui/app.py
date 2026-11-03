@@ -8,7 +8,7 @@ from pathlib import Path   # cross-platform path handling
 
 import pandas as pd        # renders SQL result rows as an interactive dataframe
 import streamlit as st     # the UI framework itself — every st.* call renders a widget
-from dotenv import load_dotenv   # reads GROQ_API_KEY etc. from the .env file
+from dotenv import load_dotenv   # reads GROQ_API_KEY / LLM_* settings from the .env file
 
 load_dotenv()   # must run before DatabaseAgent() reads os.environ, below
 # This file lives in ui/, but imports from src/ at the project root —
@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.database import Database                  # SQLite wrapper — shared schema/query layer
 from src.agent import DatabaseAgent, AgentResponse  # the ReAct agent + its structured result type
+from src.llm import describe_config                 # which model is configured (shown in the caption)
 
 # ---------------------------------------------------------------------------
 # Page config
@@ -29,7 +30,7 @@ st.set_page_config(
 )
 
 st.title("🤖 DB Agent — Ask your database anything")
-st.caption("Powered by Groq · llama-3.1-70b-versatile · SQLite")
+st.caption(f"Powered by {describe_config()['provider'] or 'an LLM'} · {describe_config()['model']} · SQLite")
 
 # ---------------------------------------------------------------------------
 # Sidebar — schema viewer + example questions
@@ -113,7 +114,7 @@ if user_input:
             with st.expander(f"📊 Raw data ({len(response.data)} rows)"):
                 st.dataframe(pd.DataFrame(response.data), use_container_width=True)
 
-        meta = f"Iterations: {response.iterations} · Model: llama-3.1-70b-versatile"
+        meta = f"Iterations: {response.iterations} · Model: {describe_config()['model']}"
         if not response.success:
             meta += " · ⚠️ Did not converge"    # flags when the agent hit MAX_ITERATIONS without an answer
         st.caption(meta)

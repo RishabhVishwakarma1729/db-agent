@@ -213,7 +213,7 @@
       <button id="newChatBtn" class="btn btn-outline-secondary btn-sm" title="Start a new conversation">
         <i class="bi bi-plus-lg me-1"></i>New chat
       </button>
-      <code class="badge bg-body border text-secondary fw-normal" id="modelBadge">llama-3.3-70b</code>
+      <code class="badge bg-body border text-secondary fw-normal" id="modelBadge">model</code>
       <span class="d-flex align-items-center gap-2 small text-secondary">
         <span id="statusDot"
               class="rounded-circle d-inline-block"
@@ -376,7 +376,7 @@ async function init() {
     if (r.ok) {
       const d = await r.json();
       setStatus("success", "Connected");
-      document.getElementById("modelBadge").textContent = d.model || "llama-3.3-70b";
+      document.getElementById("modelBadge").textContent = d.model || "model";
       sendBtn.disabled = inputEl.value.trim().length < 3;   // re-enable send once we know the API is up
     } else {
       setStatus("danger", "API error");

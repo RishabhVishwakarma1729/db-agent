@@ -15,3 +15,6 @@ db/*.db
 # OS
 .DS_Store
 Thumbs.db
+
+# Local virtual environment
+.venv/

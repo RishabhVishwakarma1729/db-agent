@@ -1,5 +1,5 @@
 # slim variant keeps the image small — no compiler toolchain needed since
-# all our dependencies (groq, django, sqlparse) are pure Python or ship wheels.
+# all our dependencies (openai client, django, sqlparse) are pure Python or ship wheels.
 FROM python:3.11-slim
 
 WORKDIR /app

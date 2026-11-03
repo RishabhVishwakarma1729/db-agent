@@ -1,0 +1,144 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "provider": "groq",
+  "summary": {
+    "total": 10,
+    "answered": 10,
+    "strict_match": 2,
+    "values_match": 3,
+    "core_match": 7,
+    "avg_iterations": 3.2
+  },
+  "results": [
+    {
+      "id": 1,
+      "question": "Which product category has the highest total revenue?",
+      "answered": true,
+      "exec_match": true,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM order_items oi\nJOIN products p ON oi.product_id = p.id\nGROUP BY p.category\nORDER BY revenue DESC\nLIMIT 1;"
+      ],
+      "error": null
+    },
+    {
+      "id": 2,
+      "question": "Who are the top 5 customers by total spending?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT c.id, c.name, SUM(o.total_amount) AS total_spent\nFROM customers c\nJOIN orders o ON c.id = o.customer_id\nWHERE o.status = 'completed'\nGROUP BY c.id, c.name\nORDER BY total_spent DESC\nLIMIT 5;"
+      ],
+      "error": null
+    },
+    {
+      "id": 3,
+      "question": "What is the average order value per country?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT c.country, AVG(o.total_amount) AS avg_order_value\nFROM orders o\nJOIN customers c ON o.customer_id = c.id\nGROUP BY c.country\nORDER BY avg_order_value DESC;"
+      ],
+      "error": null
+    },
+    {
+      "id": 4,
+      "question": "Which products have an average rating below 3?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT p.id, p.name, AVG(r.rating) AS avg_rating\nFROM products p\nJOIN reviews r ON p.id = r.product_id\nGROUP BY p.id, p.name\nHAVING avg_rating < 3"
+      ],
+      "error": null
+    },
+    {
+      "id": 5,
+      "question": "How many orders were placed each month in 2024?",
+      "answered": true,
+      "exec_match": true,
+      "strict_match": true,
+      "core_match": true,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count\nFROM orders\nWHERE order_date >= '2024-01-01' AND order_date < '2025-01-01'\nGROUP BY month\nORDER BY month;"
+      ],
+      "error": null
+    },
+    {
+      "id": 6,
+      "question": "What percentage of orders are completed?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT ROUND(100.0 * SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) / COUNT(*), 2) AS completed_percentage FROM orders;"
+      ],
+      "error": null
+    },
+    {
+      "id": 7,
+      "question": "What are the top 3 best-selling products by quantity sold?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT p.name AS product_name, SUM(oi.quantity) AS total_quantity\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.id\nJOIN products p ON oi.product_id = p.id\nWHERE o.status = 'completed'\nGROUP BY p.id, p.name\nORDER BY total_quantity DESC\nLIMIT 3;"
+      ],
+      "error": null
+    },
+    {
+      "id": 8,
+      "question": "Which customers have placed more than 5 orders?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT c.id, c.name, COUNT(o.id) AS order_count\nFROM customers c\nJOIN orders o ON c.id = o.customer_id\nGROUP BY c.id, c.name\nHAVING COUNT(o.id) > 5\nORDER BY order_count DESC;"
+      ],
+      "error": null
+    },
+    {
+      "id": 9,
+      "question": "Which city has the most Premium segment customers?",
+      "answered": true,
+      "exec_match": true,
+      "strict_match": true,
+      "core_match": true,
+      "iterations": 3,
+      "sql_queries": [
+        "SELECT city, COUNT(*) AS premium_count\nFROM customers\nWHERE segment = 'Premium'\nGROUP BY city\nORDER BY premium_count DESC\nLIMIT 1;"
+      ],
+      "error": null
+    },
+    {
+      "id": 10,
+      "question": "What is the total revenue and number of orders for each product category in 2024?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT p.category,\n       SUM(oi.unit_price * oi.quantity) AS total_revenue,\n       COUNT(DISTINCT o.id) AS order_count\nFROM orders o\nJOIN order_items oi ON oi.order_id = o.id\nJOIN products p ON p.id = oi.product_id\nWHERE substr(o.order_date, 1, 4) = '2024' AND o.status = 'completed'\nGROUP BY p.category\nORDER BY total_revenue DESC;"
+      ],
+      "error": null
+    }
+  ]
+}

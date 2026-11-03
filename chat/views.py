@@ -9,16 +9,23 @@ Routes:
 """
 
 import json          # parse the incoming POST body
-import os            # read GROQ_MODEL env var for the health endpoint
+import logging       # record the real cause of an LLM failure (the user only sees a short message)
 import time          # measure end-to-end latency per query
 
 from django.http import JsonResponse          # return JSON without manually setting Content-Type
 from django.shortcuts import render           # render an HTML template with context
 from django.views.decorators.csrf import csrf_exempt   # allow AJAX POST without CSRF token
 from django.views.decorators.http import require_GET, require_POST  # enforce HTTP method
-from groq import GroqError, RateLimitError    # base class for all Groq API failures
+from openai import (                          # the errors an OpenAI-compatible server can raise
+    APIConnectionError, AuthenticationError, NotFoundError, OpenAIError,
+    PermissionDeniedError, RateLimitError,
+)
+
+from src.llm import describe_config   # which provider/model is configured (never exposes the key)
 
 from .agent_pool import pool   # lazy singleton — creates Database + Agent on first use
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
@@ -30,11 +37,14 @@ def index(request):
 def api_health(request):
     """
     Liveness endpoint — the frontend pings this on page load to show the green dot.
-    Returns the active model name so the UI can display it in the header badge.
+    Returns the model the agent will really use (from src/llm.py) so the header
+    badge can never drift out of sync with the code.
     """
+    info = describe_config()
     return JsonResponse({
         "status": "ok",
-        "model": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        "model": info["model"],
+        "provider": info["provider"],
     })
 
 
@@ -43,10 +53,9 @@ def api_schema(request):
     """
     Return the full database schema as a plain-text string.
     The sidebar <pre> block renders this so the user can see all tables/columns.
-    pool.get() initialises the Database and Agent on the first call.
+    Only the database is needed here, so this works even if the LLM is not set up.
     """
-    p = pool.get()                         # ensures DB is initialised before we call get_schema
-    return JsonResponse({"schema": p.db.get_schema()})
+    return JsonResponse({"schema": pool.get_db().get_schema()})
 
 
 @csrf_exempt   # AJAX from the same-origin page — CSRF protection not needed here
@@ -89,21 +98,51 @@ def api_query(request):
         return JsonResponse({"error": "Question too long (max 1000 chars)."}, status=400)
 
     # ── Run the agent ─────────────────────────────────────────────────────────
-    p  = pool.get()                        # get the shared agent instance
+    try:
+        p = pool.get()                     # get the shared agent instance (needs a valid LLM setup)
+    except RuntimeError as e:
+        # e.g. no GROQ_API_KEY and no local model chosen — say exactly what to fix.
+        logger.error("LLM is not configured: %s", e)
+        return JsonResponse({"error": str(e)}, status=503)
+    cfg = p.agent.config                  # provider, model and address, for clear error messages
     t0 = time.perf_counter()              # start the clock
     try:
         result = p.agent.query(question, session_id=session_id)  # ReAct loop — may take several seconds
     except RateLimitError:
-        # Groq's free tier caps tokens/day — surface a clean message instead of
+        # Free tiers cap tokens per day — surface a clean message instead of
         # a raw 500 page, which is the difference between "demo looks broken"
         # and "demo explains itself" when someone hits the quota.
+        logger.warning("LLM rate limit reached (%s)", cfg.label)
         return JsonResponse(
-            {"error": "The Groq API rate limit was reached. Please try again in a few minutes."},
+            {"error": "The model's rate limit was reached. Please try again in a few minutes."},
             status=503,
         )
-    except GroqError:
+    except APIConnectionError:
+        logger.exception("Cannot reach the LLM server at %s", cfg.base_url)
+        hint = " Start your local model server first (for Ollama: `ollama serve`)." if cfg.provider == "local" else ""
         return JsonResponse(
-            {"error": "The LLM provider is temporarily unavailable. Please try again shortly."},
+            {"error": f"Cannot reach the LLM server at {cfg.base_url}.{hint}"},
+            status=503,
+        )
+    except (AuthenticationError, PermissionDeniedError):
+        logger.exception("LLM server rejected the credentials (%s)", cfg.label)
+        return JsonResponse(
+            {"error": "The LLM server rejected the API key. Check GROQ_API_KEY / LLM_API_KEY."},
+            status=503,
+        )
+    except NotFoundError:
+        # This is what a retired model looks like (Groq removed llama-3.3-70b-versatile).
+        # It used to be reported as a vague "provider unavailable", which hid the real fix.
+        logger.exception("Model %s was not found on %s", cfg.model, cfg.base_url)
+        return JsonResponse(
+            {"error": f"The model '{cfg.model}' is not available from the provider — it may have been "
+                      f"retired. Set LLM_MODEL to a current model."},
+            status=503,
+        )
+    except OpenAIError:
+        logger.exception("Unexpected LLM failure (%s)", cfg.label)
+        return JsonResponse(
+            {"error": "The LLM provider returned an error. Please try again shortly."},
             status=503,
         )
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)   # convert to milliseconds

@@ -427,7 +427,7 @@
     DB Agent
   </div>
   <div class="header-right">
-    <div class="model-badge" id="modelBadge">llama-3.1-70b</div>
+    <div class="model-badge" id="modelBadge">model</div>
     <div class="status">
       <div class="status-dot" id="statusDot"></div>
       <span id="statusText">Connecting…</span>
@@ -535,7 +535,7 @@
       if (r.ok) {
         const d = await r.json();
         setStatus('connected', 'Connected');
-        document.getElementById('modelBadge').textContent = d.model || 'llama-3.1-70b';
+        document.getElementById('modelBadge').textContent = d.model || 'model';
         sendBtn.disabled = inputEl.value.trim().length < 3;
       } else {
         setStatus('error', 'API error');

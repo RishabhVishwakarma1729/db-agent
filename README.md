@@ -4,7 +4,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python)
 ![Django](https://img.shields.io/badge/Django-6.0-green?logo=django)
-![Groq](https://img.shields.io/badge/LLM-Groq%20llama--3.3--70b-orange)
+![LLM](https://img.shields.io/badge/LLM-Groq%20%7C%20local%20Ollama-orange)
 ![Bootstrap](https://img.shields.io/badge/UI-Bootstrap%205.3-purple?logo=bootstrap)
 ![SQLite](https://img.shields.io/badge/DB-SQLite-lightgrey?logo=sqlite)
 ![Docker](https://img.shields.io/badge/Deploy-Docker-blue?logo=docker)
@@ -64,9 +64,10 @@ Agent: Calls get_schema → writes SELECT → runs it → answers in plain Engli
 └─────────────────────────────────────────────────────────────┘
                          │
                ┌─────────▼──────────┐
-               │     Groq API       │
-               │ llama-3.3-70b      │
-               │  (free tier)       │
+               │  Any OpenAI-style  │
+               │  model server:     │
+               │  Groq (cloud) or   │
+               │  Ollama (local)    │
                └────────────────────┘
 ```
 
@@ -77,10 +78,10 @@ Agent: Calls get_schema → writes SELECT → runs it → answers in plain Engli
 | Decision | Why |
 |---|---|
 | **ReAct loop from scratch** | No LangChain/LlamaIndex — shows deep understanding of how agents work under the hood |
-| **Groq + llama-3.3-70b** | Free tier, ~1-3s responses, reliable function calling |
+| **Model is a setting, not code** | One OpenAI-compatible client talks to Groq's cloud or a local Ollama server, chosen by environment variables. Cloud providers retire models (Groq removed the original `llama-3.3-70b-versatile`), so switching must never need a code change |
 | **SQL safety validator** | Two-layer defence: regex patterns + sqlparse token walk — blocks DROP/DELETE/UPDATE even if the LLM hallucinates |
 | **Django over FastAPI** | Single server for both UI and API — simpler deployment, fewer moving parts |
-| **Lazy singleton agent pool** | One Groq client shared across all requests — avoids cold-start latency per request |
+| **Lazy singleton agent pool** | One LLM client shared across all requests — avoids cold-start latency per request |
 | **Eval harness** | 10 gold Q&A pairs with execution accuracy scoring — measurable quality metric |
 
 ---
@@ -89,8 +90,8 @@ Agent: Calls get_schema → writes SELECT → runs it → answers in plain Engli
 
 | Layer | Technology |
 |---|---|
-| LLM | Groq API — `llama-3.3-70b-versatile` |
-| Agent | Custom ReAct loop with Groq function calling |
+| LLM | Any OpenAI-compatible server: Groq (`openai/gpt-oss-120b` by default) or a local model through Ollama |
+| Agent | Custom ReAct loop with OpenAI-style function calling |
 | Backend | Django 6 |
 | Frontend | Bootstrap 5.3 (dark theme) + vanilla JS |
 | Database | SQLite — seeded e-commerce dataset |
@@ -117,7 +118,9 @@ The SQLite database contains a realistic e-commerce dataset:
 
 ### Prerequisites
 - Python 3.11+
-- A free [Groq API key](https://console.groq.com) (no credit card required)
+- **One** of these language models:
+  - a free [Groq API key](https://console.groq.com) (no credit card required), or
+  - a local model server such as [Ollama](https://ollama.com) (nothing leaves your machine)
 
 ### Local setup
 
@@ -131,7 +134,7 @@ pip install -r requirements.txt
 
 # 3. Configure environment
 cp .env.example .env
-# Edit .env and set your GROQ_API_KEY
+# Edit .env: set GROQ_API_KEY, or set LLM_PROVIDER=local (see the next section)
 
 # 4. Seed the database
 python db/seed.py
@@ -142,13 +145,42 @@ python manage.py runserver
 # Open http://localhost:8000
 ```
 
+### Choosing the LLM: cloud or local
+
+The agent talks to any server that speaks the OpenAI chat API. Pick it with environment variables in `.env`:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `LLM_PROVIDER` | `groq` (cloud) or `local` | `groq` if `GROQ_API_KEY` is set, otherwise `local` |
+| `LLM_MODEL` | model name | `openai/gpt-oss-120b` (groq), `qwen2.5:7b` (local) |
+| `LLM_BASE_URL` | server address | Groq's URL, or `http://localhost:11434/v1` for Ollama |
+| `LLM_API_KEY` | key for the server | `GROQ_API_KEY` for groq; none needed for local |
+| `LLM_TIMEOUT` | seconds to wait for one reply | 60 (groq), 600 (local) |
+
+**Run fully local with Ollama** (no API key, no internet once the model is downloaded):
+
+```bash
+ollama pull qwen2.5:7b      # one-time download, about 4.7 GB
+ollama serve                # leave running (the Ollama app does this for you)
+
+# in .env
+LLM_PROVIDER=local
+LLM_MODEL=qwen2.5:7b
+```
+
+Hardware reality check: a 7B model wants roughly 8 GB of free RAM. A machine with a few GB free can run `qwen2.5:3b`, but small models write noticeably worse SQL and are slow on a CPU, so expect the evaluation score to drop. The model must support **tool calling** (the Qwen 2.5, Llama 3.1 and gpt-oss families do).
+
+The hosted demo cannot use a local model: free cloud hosts have no GPU and too little memory, so it runs on Groq.
+
 ### Docker
 
 ```bash
-cp .env.example .env   # add your GROQ_API_KEY
+cp .env.example .env   # add your GROQ_API_KEY (or LLM_* settings)
 docker-compose up --build
 # Open http://localhost:8000
 ```
+
+To reach Ollama running on your own computer from inside Docker, set `LLM_BASE_URL=http://host.docker.internal:11434/v1`.
 
 ---
 
@@ -158,6 +190,7 @@ docker-compose up --build
 db-agent/
 ├── src/
 │   ├── agent.py        # ReAct loop — the core AI engine
+│   ├── llm.py          # Picks the model server (Groq cloud or local Ollama) from env vars
 │   ├── tools.py        # Tool definitions + execution dispatcher
 │   ├── database.py     # SQLite connection + schema introspection
 │   └── validator.py    # SQL safety layer (SELECT-only enforcement)
@@ -175,6 +208,8 @@ db-agent/
 ├── eval/
 │   ├── gold_queries.json  # 10 benchmark Q&A pairs
 │   └── evaluate.py        # Execution accuracy scorer
+├── tests/
+│   └── test_llm.py        # Config, full agent loop against a stand-in local model server, SQL safety
 ├── manage.py
 ├── Dockerfile
 ├── docker-compose.yml
@@ -193,8 +228,29 @@ python eval/evaluate.py
 
 Measures:
 - **Answer rate** — did the agent produce an answer vs. hit max iterations?
-- **Execution accuracy** — do the agent's SQL results match the gold SQL results?
+- **Execution accuracy**, reported three ways because the gold queries return extra columns the questions never ask for:
+  - *strict* — same values and identical column names;
+  - *values* — same values, ignoring column names and order, every gold column included;
+  - *core* — what was asked is right: same number of rows, every non-id column found in the gold row, extras ignored.
 - **Average iterations** — how many LLM calls per question?
+
+The scorer waits out a free tier's per-minute token cap instead of failing the question. The unit tests (`python -m unittest discover -s tests`) need no internet and no model.
+
+### Latest result — `openai/gpt-oss-120b` on Groq, 10 questions
+
+| Measure | Result |
+|---|---|
+| Answered | 10/10 |
+| Strict match | 2/10 |
+| Values match | 3/10 |
+| Core match | 7/10 |
+| Average LLM calls per question | 3.2 |
+
+Core match was added after the first full run, once it was clear that strict matching marked correct answers wrong, so read it next to the stricter rows. Full per-question output is in `eval/results.json`.
+
+**Known weaknesses.** In two of the three misses (Q7, Q10) the model added a "completed orders only" filter that the question did not ask for, which changes the totals. In the third (Q6, "what percentage of orders are completed?") it answered exactly what was asked (47.81%), while the gold query returns the full breakdown by status. A smaller local model is expected to score lower than this.
+
+**Grounding guard.** On "how many orders per month in 2024?" the model once looked at the schema and three sample rows and then answered with numbers it had made up, never running a query. The agent now rejects any final answer from a conversation that has not yet executed a query and sends the model back to run SQL first (tested in `tests/test_llm.py`).
 
 ---
 
@@ -213,7 +269,7 @@ Measures:
 ## Requirements
 
 ```
-groq>=1.5.0
+openai>=1.40.0
 django>=4.2
 python-dotenv==1.0.1
 sqlparse==0.5.1

@@ -6,12 +6,11 @@ Endpoints:
   GET  /schema      — returns the full DB schema
   POST /query       — natural language → SQL → answer
 """
-import os                                          # read GROQ_MODEL env var for the health endpoint
 import time                                        # measure end-to-end latency per query
 from contextlib import asynccontextmanager         # defines FastAPI's startup/shutdown hook below
 from pathlib import Path                           # locate the frontend/ static folder
 
-from dotenv import load_dotenv                     # reads GROQ_API_KEY etc. from the .env file
+from dotenv import load_dotenv                     # reads GROQ_API_KEY / LLM_* settings from the .env file
 from fastapi import FastAPI, HTTPException         # web framework + typed HTTP error responses
 from fastapi.middleware.cors import CORSMiddleware # allow browser requests from other origins
 from fastapi.responses import FileResponse         # serve frontend/index.html as a raw file
@@ -22,12 +21,13 @@ load_dotenv()   # must run before DatabaseAgent() reads os.environ, below
 
 from src.database import Database      # SQLite wrapper — shared schema/query layer
 from src.agent import DatabaseAgent    # the ReAct agent loop
+from src.llm import describe_config    # which model is configured (health endpoint)
 
 # ---------------------------------------------------------------------------
 # Shared state — initialised once at startup
 # ---------------------------------------------------------------------------
 _db: Database | None = None          # module-level singleton, set in lifespan() below
-_agent: DatabaseAgent | None = None  # same — avoids reconnecting/recreating the Groq client per request
+_agent: DatabaseAgent | None = None  # same — avoids reconnecting/recreating the LLM client per request
 
 
 @asynccontextmanager
@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
     """Runs once when the server starts, and once more (after yield) when it shuts down."""
     global _db, _agent
     _db = Database()                 # open the SQLite connection wrapper
-    _agent = DatabaseAgent(db=_db)   # create the Groq client + validator, reusing _db
+    _agent = DatabaseAgent(db=_db)   # create the LLM client + validator, reusing _db
     yield                            # server runs and serves requests here
     _db = None                       # cleanup on shutdown — mainly so re-imports don't see stale state
     _agent = None
@@ -93,7 +93,8 @@ def serve_ui():
 
 @app.get("/health", tags=["Meta"])
 def health():
-    return {"status": "ok", "model": os.getenv("GROQ_MODEL", "llama-3.1-70b-versatile")}
+    info = describe_config()   # the model the agent really uses, never the API key
+    return {"status": "ok", "model": info["model"], "provider": info["provider"]}
 
 
 @app.get("/schema", tags=["Meta"])

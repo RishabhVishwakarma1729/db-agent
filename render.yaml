@@ -11,6 +11,10 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false                    # secret — set manually in the Render dashboard, never committed to git
+      - key: LLM_PROVIDER
+        value: groq                    # the hosted demo cannot run a local model (no GPU, little memory)
+      - key: LLM_MODEL
+        value: openai/gpt-oss-120b     # Groq retired llama-3.3-70b-versatile; change this if a model is retired again
       - key: DJANGO_SECRET_KEY
         generateValue: true            # Render generates a random secure value on first deploy
       - key: DEBUG
