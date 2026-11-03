@@ -101,14 +101,14 @@ LAST_NAMES = [   # paired with FIRST_NAMES; index positions have no relationship
 ]
 
 
-def random_date(start: datetime, end: datetime) -> str:
+def random_date(start: datetime, end: datetime) -> str:  # pick a random date between two dates
     """Pick a uniformly random date between start and end, formatted as YYYY-MM-DD."""
     delta = end - start                                          # total span to sample within
     seconds_offset = random.randint(0, int(delta.total_seconds()))  # random point inside that span
-    return (start + timedelta(seconds=seconds_offset)).strftime("%Y-%m-%d")
+    return (start + timedelta(seconds=seconds_offset)).strftime("%Y-%m-%d")  # add the random offset and format it as YYYY-MM-DD
 
 
-def create_schema(conn: sqlite3.Connection) -> None:
+def create_schema(conn: sqlite3.Connection) -> None:  # create the five empty tables
     """Create all five tables (idempotent — IF NOT EXISTS) with their FK relationships."""
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS customers (
@@ -155,7 +155,7 @@ def create_schema(conn: sqlite3.Connection) -> None:
     """)
 
 
-def seed(conn: sqlite3.Connection) -> None:
+def seed(conn: sqlite3.Connection) -> None:  # fill the tables with fake but realistic data
     """Populate all five tables with interrelated fake data (150 customers, 50 products, ...)."""
     random.seed(42)                             # fixed seed → same "random" dataset on every reseed
     start_date = datetime(2023, 1, 1)           # earliest possible signup/order/review date
@@ -163,15 +163,15 @@ def seed(conn: sqlite3.Connection) -> None:
 
     # ── Customers ────────────────────────────────────────────────────────────
     customers = []
-    for i in range(150):
+    for i in range(150):  # 150 customers
         name = f"{random.choice(FIRST_NAMES)} {random.choice(LAST_NAMES)}"        # random first+last combo
         email = f"{name.lower().replace(' ', '.')}{i}@example.com"               # i keeps emails unique even with duplicate names
         city, country = random.choice(LOCATIONS)                                  # one random (city, country) pair
-        signup_date = random_date(start_date, end_date)
-        segment = random.choice(SEGMENTS)
+        signup_date = random_date(start_date, end_date)  # a random signup date in the range
+        segment = random.choice(SEGMENTS)  # Basic, Standard or Premium
         customers.append((name, email, city, country, signup_date, segment))       # tuple matches the INSERT column order below
 
-    conn.executemany(
+    conn.executemany(  # insert all the customers in one go
         "INSERT INTO customers (name, email, city, country, signup_date, segment) VALUES (?,?,?,?,?,?)",
         customers,
     )
@@ -189,49 +189,49 @@ def seed(conn: sqlite3.Connection) -> None:
     num_products = len(PRODUCTS)       # product IDs run 1..num_products (SQLite AUTOINCREMENT starts at 1)
 
     for customer_id in range(1, 151):                 # every customer places 1-8 orders
-        num_orders = random.randint(1, 8)
-        for _ in range(num_orders):
-            order_date = random_date(start_date, end_date)
-            status = random.choice(STATUSES)
+        num_orders = random.randint(1, 8)  # each customer places between 1 and 8 orders
+        for _ in range(num_orders):  # one pass per order
+            order_date = random_date(start_date, end_date)  # a random order date
+            status = random.choice(STATUSES)  # a random order status
             items_count = random.randint(1, 4)          # each order has 1-4 distinct line items
             # sample() avoids picking the same product twice within one order
             selected_products = random.sample(range(1, num_products + 1), min(items_count, num_products))
-            total = 0.0
-            order_items_temp = []
-            for pid in selected_products:
+            total = 0.0  # running total for this order
+            order_items_temp = []  # the line items of this order
+            for pid in selected_products:  # one line item per chosen product
                 qty = random.randint(1, 3)              # 1-3 units of this product in the order
                 price = PRODUCTS[pid - 1][2]             # PRODUCTS is 0-indexed, product IDs are 1-indexed
                 total += qty * price                     # running order total, used for orders.total_amount
-                order_items_temp.append((pid, qty, price))
+                order_items_temp.append((pid, qty, price))  # remember this line item
             # order_items_temp is carried alongside the order row until we know its real order_id below
             order_rows.append((customer_id, order_date, status, round(total, 2), order_items_temp))
 
-    for order_idx, (cid, odate, ostatus, ototal, oitems) in enumerate(order_rows):
-        conn.execute(
+    for order_idx, (cid, odate, ostatus, ototal, oitems) in enumerate(order_rows):  # insert the orders and work out their ids
+        conn.execute(  # insert one order row
             "INSERT INTO orders (customer_id, order_date, status, total_amount) VALUES (?,?,?,?)",
             (cid, odate, ostatus, ototal),
         )
         order_id = order_idx + 1     # mirrors AUTOINCREMENT since orders are inserted in this exact order, 1-based
-        for pid, qty, price in oitems:
+        for pid, qty, price in oitems:  # insert each line item of this order
             item_rows.append((order_id, pid, qty, price))   # now that order_id is known, flatten into the final insert list
 
-    conn.executemany(
+    conn.executemany(  # bulk-insert every line item built above
         "INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (?,?,?,?)",
         item_rows,
     )
 
     # ── Reviews ──────────────────────────────────────────────────────────────
     review_rows = []
-    for customer_id in range(1, 151):
+    for customer_id in range(1, 151):  # every customer reviews a few products
         num_reviews = random.randint(0, 5)     # some customers leave zero reviews
-        reviewed_products = random.sample(range(1, num_products + 1), min(num_reviews, num_products))
-        for pid in reviewed_products:
+        reviewed_products = random.sample(range(1, num_products + 1), min(num_reviews, num_products))  # pick distinct products to review
+        for pid in reviewed_products:  # one review per product
             # Weighted toward high ratings (4-5 stars far more likely than 1-2) — mirrors real review skew
             rating = random.choices([1, 2, 3, 4, 5], weights=[5, 10, 15, 35, 35])[0]
-            review_date = random_date(start_date, end_date)
-            review_rows.append((customer_id, pid, rating, review_date))
+            review_date = random_date(start_date, end_date)  # a random date for the review
+            review_rows.append((customer_id, pid, rating, review_date))  # remember this review row
 
-    conn.executemany(
+    conn.executemany(  # insert all the reviews in one go
         "INSERT INTO reviews (customer_id, product_id, rating, review_date) VALUES (?,?,?,?)",
         review_rows,
     )
@@ -239,23 +239,23 @@ def seed(conn: sqlite3.Connection) -> None:
     conn.commit()   # persist everything in one transaction — nothing above is durable until this line
 
 
-def main() -> None:
+def main() -> None:  # build the database file from scratch
     """Recreate the database from scratch and print row counts as a sanity check."""
-    if DB_PATH.exists():
+    if DB_PATH.exists():  # a database file is already there
         DB_PATH.unlink()   # delete any existing DB so this script is safely re-runnable
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH)  # open the file (SQLite creates it)
     create_schema(conn)   # tables first...
     seed(conn)            # ...then fill them
 
     # Quick verification — confirms every table actually got rows before declaring success
     for table in ["customers", "products", "orders", "order_items", "reviews"]:
-        count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        print(f"  {table}: {count} rows")
+        count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # count the rows in this table
+        print(f"  {table}: {count} rows")  # show the count
 
-    conn.close()
-    print(f"\nDatabase created at: {DB_PATH}")
+    conn.close()  # release the file
+    print(f"\nDatabase created at: {DB_PATH}")  # tell the user where it is
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # run main() only when executed directly
     main()   # only run when invoked directly (`python db/seed.py`), not on import

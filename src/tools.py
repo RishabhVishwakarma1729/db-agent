@@ -104,7 +104,7 @@ TOOL_DEFINITIONS = [
 ]
 
 
-def execute_tool(
+def execute_tool(  # run the tool the model asked for and return a JSON-friendly dict
     name: str,
     args: dict,
     db: Database,
@@ -136,13 +136,13 @@ def execute_tool(
     # steps onto AgentResponse.plan before this dispatcher even runs. We still
     # return an ack so the LLM's conversation history stays well-formed.
     if name == "report_plan":
-        return {"status": "plan recorded"}
+        return {"status": "plan recorded"}  # report_plan only records the plan, there is nothing to run
 
     # ── get_sample_rows ───────────────────────────────────────────────────────
     if name == "get_sample_rows":
         table_name = args.get("table_name", "")         # table the LLM wants to preview
-        result: QueryResult = db.get_sample_rows(table_name)
-        if result.success:
+        result: QueryResult = db.get_sample_rows(table_name)  # fetch a few rows
+        if result.success:  # the table existed
             # Return the table name + rows so the LLM knows which table these came from
             return {"table": table_name, "rows": result.data, "columns": result.columns}
         return {"error": result.error}     # e.g. "no such table: xyz"
@@ -153,13 +153,13 @@ def execute_tool(
 
         # Safety gate — reject anything that isn't a pure SELECT
         is_safe, reason = validator.validate(query)
-        if not is_safe:
+        if not is_safe:  # the validator rejected the SQL
             # Return the rejection reason so the LLM can self-correct
             return {"error": f"Query blocked by safety validator: {reason}"}
 
         result = db.execute(query)         # run the validated query
-        if result.success:
-            return {
+        if result.success:  # the query ran fine
+            return {  # send back the rows
                 "columns": result.columns,
                 "data": result.data[:100],            # cap at 100 rows to protect context window
                 "row_count": result.row_count,

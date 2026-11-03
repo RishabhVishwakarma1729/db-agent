@@ -32,7 +32,7 @@ MAX_ITERATIONS = 10
 # history afterwards so it never confuses a follow-up question.
 NUDGE_TEXT = ("You have not queried the database yet, so any numbers in your answer would be guesses. "
               "Call run_sql with a SELECT that answers the question, then reply using its real results.")
-MAX_NUDGES = 2
+MAX_NUDGES = 2  # at most two reminders per question, then accept whatever comes
 
 # Conversation memory bounds — keeps per-session history from growing unbounded
 # in this single-process, in-memory store (fine for a portfolio demo; a real
@@ -75,7 +75,7 @@ Working rules:
 
 
 @dataclass
-class AgentResponse:
+class AgentResponse:  # what the agent hands back to the web layer
     """Structured result returned to the Django view after the agent finishes."""
     answer: str                                      # final plain-English answer from the LLM
     sql_queries: list[str] = field(default_factory=list)  # every SELECT the agent executed
@@ -86,7 +86,7 @@ class AgentResponse:
     error: str | None = None                         # machine-readable error code if success=False
 
 
-class DatabaseAgent:
+class DatabaseAgent:  # the ReAct agent: owns the model client and each chat's memory
     """
     Wraps an LLM (cloud or local) in a ReAct loop that can query an SQLite database.
 
@@ -96,41 +96,41 @@ class DatabaseAgent:
       3. If the LLM returns plain text → that is the final answer, return it.
     """
 
-    def __init__(self, db: Database | None = None, model: str | None = None,
+    def __init__(self, db: Database | None = None, model: str | None = None,  # set up the database, the validator and the model client
                  config: LLMConfig | None = None):
         self.db = db or Database()              # reuse an existing DB connection or create one
         self.validator = SQLValidator()          # validates every query before it runs
         # Which model and server to use comes from environment variables (src/llm.py).
         # `config` lets tests or other callers pass their own; `model` overrides just the name.
         self.config = config or load_config()
-        if model:
-            self.config = replace(self.config, model=model)
+        if model:  # the caller asked for one specific model name
+            self.config = replace(self.config, model=model)  # keep every other setting, swap only the name
         self.client = make_client(self.config)   # OpenAI-compatible client for Groq or a local server
-        self.model = self.config.model
+        self.model = self.config.model  # remember the name that goes into each request
 
         # Per-session conversation history so follow-up questions ("now break that
         # down by month") can refer back to earlier turns. OrderedDict gives us
         # cheap LRU eviction once MAX_SESSIONS is exceeded — see _get_history().
         self.sessions: OrderedDict[str, list[dict]] = OrderedDict()
 
-    def _get_history(self, session_id: str) -> list[dict]:
+    def _get_history(self, session_id: str) -> list[dict]:  # find (or start) the message list for one chat
         """Fetch (or create) the message history for a session, evicting the oldest if full."""
-        if session_id in self.sessions:
+        if session_id in self.sessions:  # this chat already exists
             self.sessions.move_to_end(session_id)   # mark as most-recently-used
-            return self.sessions[session_id]
+            return self.sessions[session_id]  # hand back the same list so new turns are added to it
 
-        if len(self.sessions) >= MAX_SESSIONS:
+        if len(self.sessions) >= MAX_SESSIONS:  # too many chats are kept in memory
             self.sessions.popitem(last=False)        # evict the least-recently-used session
 
-        history = [{"role": "system", "content": SYSTEM_PROMPT}]
-        self.sessions[session_id] = history
-        return history
+        history = [{"role": "system", "content": SYSTEM_PROMPT}]  # every chat starts with just the system prompt
+        self.sessions[session_id] = history  # store it under this chat's id
+        return history  # ready for the first user message
 
-    def reset_session(self, session_id: str) -> None:
+    def reset_session(self, session_id: str) -> None:  # used by the 'New chat' button
         """Drop a session's history — used by the UI's "New chat" action."""
-        self.sessions.pop(session_id, None)
+        self.sessions.pop(session_id, None)  # forget the chat; do nothing if it does not exist
 
-    def query(self, question: str, session_id: str = "default") -> AgentResponse:
+    def query(self, question: str, session_id: str = "default") -> AgentResponse:  # answer one question (this runs the whole ReAct loop)
         """
         Run the full ReAct loop for a user question and return a structured response.
 
@@ -146,7 +146,7 @@ class DatabaseAgent:
         # Reuse this session's prior turns (or start a fresh one with just the
         # system prompt) so the LLM can resolve references to earlier answers.
         messages = self._get_history(session_id)
-        messages.append({"role": "user", "content": question})
+        messages.append({"role": "user", "content": question})  # add the user's question to this chat's history
 
         sql_queries: list[str] = []   # collect every SQL query executed during this run
         last_data: list[dict] = []    # keep track of the most recent result rows for the UI
@@ -179,11 +179,11 @@ class DatabaseAgent:
             # answering a follow-up from memory with no new tool call at all.
             # A grounding reminder (see NUDGE_TEXT) also forces the next call.
             force_tool_call = (iteration == 0 and not has_tool_context) or force_next
-            force_next = False
+            force_next = False  # a reminder only forces ONE round, so reset it
 
             # Send the full conversation history to the LLM
             try:
-                response = self.client.chat.completions.create(
+                response = self.client.chat.completions.create(  # ask the model for its next step
                     model=self.model,
                     messages=messages,
                     tools=TOOL_DEFINITIONS,   # tell the LLM which tools are available
@@ -199,8 +199,8 @@ class DatabaseAgent:
                 # for them the original error is re-raised.)
                 if getattr(e, "code", None) != "tool_use_failed" and \
                    "tool_use_failed" not in str(e):
-                    raise
-                response = self.client.chat.completions.create(
+                    raise  # any other kind of bad request is a real error
+                response = self.client.chat.completions.create(  # retry once, telling the model to reply in plain text
                     model=self.model,
                     messages=messages,
                     tools=TOOL_DEFINITIONS,
@@ -216,15 +216,15 @@ class DatabaseAgent:
             if not msg.tool_calls:
                 # Grounding guard: refuse an answer that never touched the data.
                 if not ran_sql and not had_sql_before and nudges < MAX_NUDGES:
-                    nudges += 1
-                    messages.append({"role": "user", "content": NUDGE_TEXT})
-                    force_next = True
-                    continue
+                    nudges += 1  # count this reminder (the cap is MAX_NUDGES)
+                    messages.append({"role": "user", "content": NUDGE_TEXT})  # remind the model to run SQL before answering
+                    force_next = True  # make the next round a real tool call
+                    continue  # throw away the draft answer and ask the model again
 
-                messages.append({"role": "assistant", "content": msg.content or ""})
+                messages.append({"role": "assistant", "content": msg.content or ""})  # store the accepted answer in the chat memory
                 messages[:] = [m for m in messages if m.get("content") != NUDGE_TEXT]   # keep history clean
-                self._trim_history(messages)
-                return AgentResponse(
+                self._trim_history(messages)  # stop the memory growing forever
+                return AgentResponse(  # hand the finished answer back
                     answer=msg.content or "No answer generated.",
                     sql_queries=sql_queries,
                     data=last_data,
@@ -236,7 +236,7 @@ class DatabaseAgent:
             # ── Append the assistant's message (with tool_calls) to history ───
             # We must serialize tool_calls to plain dicts — the API expects that format
             assistant_msg: dict = {"role": "assistant", "content": msg.content or ""}
-            assistant_msg["tool_calls"] = [
+            assistant_msg["tool_calls"] = [  # copy each tool call into the plain-dict form the API expects
                 {
                     "id": tc.id,           # unique ID used to match the tool result back
                     "type": "function",
@@ -247,13 +247,13 @@ class DatabaseAgent:
                 }
                 for tc in msg.tool_calls
             ]
-            messages.append(assistant_msg)
+            messages.append(assistant_msg)  # record what the model asked for before running it
 
             # ── Execute each tool and feed the results back to the LLM ────────
             for tc in msg.tool_calls:
                 # Parse the JSON arguments the LLM sent (e.g. {"query": "SELECT ..."})
                 try:
-                    args = json.loads(tc.function.arguments)
+                    args = json.loads(tc.function.arguments)  # the model sends its arguments as a JSON string
                 except json.JSONDecodeError:
                     args = {}   # fall back to empty dict if the LLM sends malformed JSON
 
@@ -263,9 +263,9 @@ class DatabaseAgent:
                 # Track SQL queries and the latest data rows for the UI
                 if tc.function.name == "run_sql":
                     ran_sql = True                               # this question is now grounded in real data
-                    if "query" in args:
+                    if "query" in args:  # only keep a real SQL query
                         sql_queries.append(args["query"])    # save each executed SQL
-                    if result.get("data"):
+                    if result.get("data"):  # keep the newest non-empty result for the UI table
                         last_data = result["data"]           # overwrite with latest rows
 
                 # Surface the agent's announced plan so the UI can show it as a
@@ -274,7 +274,7 @@ class DatabaseAgent:
                 # flat string is far less likely to trip up the model's
                 # function-calling than a nested array parameter.
                 if tc.function.name == "report_plan":
-                    plan.extend(
+                    plan.extend(  # split the ' | '-separated steps into a list
                         step.strip() for step in args.get("steps", "").split("|") if step.strip()
                     )
 
@@ -289,8 +289,8 @@ class DatabaseAgent:
 
         # ── Reached MAX_ITERATIONS without a final answer ────────────────────
         messages[:] = [m for m in messages if m.get("content") != NUDGE_TEXT]   # keep history clean
-        self._trim_history(messages)
-        return AgentResponse(
+        self._trim_history(messages)  # still tidy the memory before giving up
+        return AgentResponse(  # tell the caller we ran out of steps
             answer="Reached the maximum number of reasoning steps without a final answer. "
                    "Please try rephrasing your question.",
             sql_queries=sql_queries,
@@ -302,7 +302,7 @@ class DatabaseAgent:
         )
 
     @staticmethod
-    def _trim_history(messages: list[dict]) -> None:
+    def _trim_history(messages: list[dict]) -> None:  # cap how much of one chat is stored
         """
         Cap a session's stored history in place, keeping the system prompt plus
         only the most recent MAX_HISTORY_TURNS user turns. Trims at user-message
@@ -310,7 +310,7 @@ class DatabaseAgent:
         separated from their matching tool-result messages, which the Groq/OpenAI
         API requires to stay adjacent.
         """
-        user_indices = [i for i, m in enumerate(messages) if m["role"] == "user"]
-        if len(user_indices) > MAX_HISTORY_TURNS:
+        user_indices = [i for i, m in enumerate(messages) if m["role"] == "user"]  # positions of every user message in the chat
+        if len(user_indices) > MAX_HISTORY_TURNS:  # more turns are stored than allowed
             cutoff = user_indices[-MAX_HISTORY_TURNS]   # start of the oldest turn to keep
             del messages[1:cutoff]                      # keep system prompt, drop older turns

@@ -304,20 +304,20 @@ const EXAMPLES = [
 ];
 
 /* ── Example buttons ─────────────────────────────────── */
-const examplesEl = document.getElementById("examples");
-EXAMPLES.forEach(q => {
-  const btn = document.createElement("button");
-  btn.className = "example-btn";
-  btn.textContent = q;
+const examplesEl = document.getElementById("examples");   // the box that holds the example questions
+EXAMPLES.forEach(q => {   // make one button per example question
+  const btn = document.createElement("button");   // a new, empty button
+  btn.className = "example-btn";   // style it like the other example buttons
+  btn.textContent = q;   // show the question as its label
   btn.onclick = () => setInput(q);   // clicking an example fills the textarea, doesn't auto-send
-  examplesEl.appendChild(btn);
+  examplesEl.appendChild(btn);   // put the button on the page
 });
 
 /* ── Input helpers ───────────────────────────────────── */
-const inputEl = document.getElementById("q-input");
-const sendBtn = document.getElementById("sendBtn");
+const inputEl = document.getElementById("q-input");   // the question box
+const sendBtn = document.getElementById("sendBtn");   // the send button
 
-inputEl.addEventListener("input", () => {
+inputEl.addEventListener("input", () => {   // runs on every keystroke
   inputEl.style.height = "auto";                                    // reset first so scrollHeight reflects only the current content
   inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px"; // grow with content, capped at 120px
   sendBtn.disabled = inputEl.value.trim().length < 3;                // mirrors the backend's 3-char minimum
@@ -325,16 +325,16 @@ inputEl.addEventListener("input", () => {
 
 inputEl.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) {   // Enter sends; Shift+Enter inserts a newline (browser default)
-    e.preventDefault();
-    if (!sendBtn.disabled) submit();
+    e.preventDefault();   // stop the new line from being typed
+    if (!sendBtn.disabled) submit();   // send only when the button is enabled
   }
 });
 
-sendBtn.addEventListener("click", submit);
+sendBtn.addEventListener("click", submit);   // clicking send submits the question
 
 /* ── New chat ────────────────────────────────────────── */
-const newChatBtn = document.getElementById("newChatBtn");
-newChatBtn.addEventListener("click", async () => {
+const newChatBtn = document.getElementById("newChatBtn");   // the New chat button
+newChatBtn.addEventListener("click", async () => {   // start a fresh conversation when it is clicked
   if (busy) return;   // don't reset mid-request — could orphan an in-flight answer
   try {
     // Tell the server to drop this session's history — best-effort: even if
@@ -360,47 +360,47 @@ newChatBtn.addEventListener("click", async () => {
         </p>
       </div>
     </div>`;
-  inputEl.focus();
+  inputEl.focus();   // put the cursor back in the question box
 });
 
-function setInput(text) {
-  inputEl.value = text;
+function setInput(text) {   // fill the question box with some text
+  inputEl.value = text;   // put the text in the box
   inputEl.dispatchEvent(new Event("input"));   // triggers the resize/enable-button logic above
-  inputEl.focus();
+  inputEl.focus();   // and put the cursor in it
 }
 
 /* ── Health check + schema ───────────────────────────── */
-async function init() {
+async function init() {   // runs once when the page loads
   try {
-    const r = await fetch("/api/health/");
-    if (r.ok) {
-      const d = await r.json();
-      setStatus("success", "Connected");
-      document.getElementById("modelBadge").textContent = d.model || "model";
+    const r = await fetch("/api/health/");   // ask the server if it is alive
+    if (r.ok) {   // it answered normally
+      const d = await r.json();   // read its reply
+      setStatus("success", "Connected");   // show the green dot
+      document.getElementById("modelBadge").textContent = d.model || "model";   // show which model is in use
       sendBtn.disabled = inputEl.value.trim().length < 3;   // re-enable send once we know the API is up
     } else {
-      setStatus("danger", "API error");
+      setStatus("danger", "API error");   // the server answered with an error
     }
   } catch {
     setStatus("danger", "API unreachable");   // fetch itself threw — server likely isn't running
   }
 
   try {
-    const r = await fetch("/api/schema/");
-    if (r.ok) {
-      const d = await r.json();
+    const r = await fetch("/api/schema/");   // ask for the database layout
+    if (r.ok) {   // it answered normally
+      const d = await r.json();   // read its reply
       document.getElementById("schemaBox").textContent = d.schema;   // populates the sidebar <pre> block
     }
   } catch {
-    document.getElementById("schemaBox").textContent = "Schema unavailable";
+    document.getElementById("schemaBox").textContent = "Schema unavailable";   // show a fallback message instead
   }
 }
 
-function setStatus(color, text) {
-  const dot = document.getElementById("statusDot");
+function setStatus(color, text) {   // update the status dot and its label
+  const dot = document.getElementById("statusDot");   // the coloured dot
   dot.style.background = `var(--bs-${color})`;                                  // Bootstrap theme color, e.g. --bs-success
   if (color === "success") dot.style.boxShadow = `0 0 6px var(--bs-success)`;    // subtle glow only when connected
-  document.getElementById("statusText").textContent = text;
+  document.getElementById("statusText").textContent = text;   // the words next to the dot
 }
 
 /* ── SQL highlighter ─────────────────────────────────── */
@@ -408,7 +408,7 @@ function setStatus(color, text) {
 const SQL_KW = /\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|ON|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|WITH|UNION|ALL|DISTINCT|AS|AND|OR|NOT|IN|IS|NULL|LIKE|BETWEEN|CASE|WHEN|THEN|ELSE|END|ASC|DESC|OVER|PARTITION\s+BY)\b/gi;
 const SQL_FN = /\b(COUNT|SUM|AVG|MIN|MAX|ROUND|COALESCE|IFNULL|STRFTIME|LENGTH|UPPER|LOWER|SUBSTR|TRIM|DATE|DATETIME|ROW_NUMBER|RANK|DENSE_RANK|LEAD|LAG)\b/gi;
 
-function hlSQL(raw) {
+function hlSQL(raw) {   // colour the SQL keywords for display
   // Escape HTML entities first so wrapping in <span> below can't be broken by the SQL text itself
   const e = raw.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   return e.replace(SQL_FN, m => `<span class="sql-fn">${m}</span>`)   // functions first...
@@ -416,23 +416,23 @@ function hlSQL(raw) {
 }
 
 /* ── Table builder ───────────────────────────────────── */
-function buildTable(rows) {
-  if (!rows.length) return '<p class="small text-secondary p-2 mb-0">No rows.</p>';
+function buildTable(rows) {   // turn the result rows into an HTML table
+  if (!rows.length) return '<p class="small text-secondary p-2 mb-0">No rows.</p>';   // say so when there are no rows
   const cols = Object.keys(rows[0]);   // column names taken from the first row — all rows share the same shape
-  let h = '<div class="table-responsive" style="max-height:220px"><table class="table table-sm table-bordered table-hover mb-0" style="font-size:.75rem;font-family:\'JetBrains Mono\',monospace"><thead class="table-dark sticky-top"><tr>';
-  cols.forEach(c => { h += `<th class="text-uppercase text-secondary" style="font-size:.65rem;letter-spacing:.05em;white-space:nowrap">${esc(c)}</th>`; });
-  h += "</tr></thead><tbody>";
-  rows.forEach(row => {
-    h += "<tr>";
+  let h = '<div class="table-responsive" style="max-height:220px"><table class="table table-sm table-bordered table-hover mb-0" style="font-size:.75rem;font-family:\'JetBrains Mono\',monospace"><thead class="table-dark sticky-top"><tr>';   // start the table markup
+  cols.forEach(c => { h += `<th class="text-uppercase text-secondary" style="font-size:.65rem;letter-spacing:.05em;white-space:nowrap">${esc(c)}</th>`; });   // one header cell per column
+  h += "</tr></thead><tbody>";   // close the header row and open the body
+  rows.forEach(row => {   // one table row per result row
+    h += "<tr>";   // open the row
     cols.forEach(c => { h += `<td style="white-space:nowrap">${esc(row[c] == null ? "—" : String(row[c]))}</td>`; });   // em-dash placeholder for NULLs
-    h += "</tr>";
+    h += "</tr>";   // close the row
   });
-  return h + "</tbody></table></div>";
+  return h + "</tbody></table></div>";   // close the table and hand back the markup
 }
 
 /* ── Bootstrap accordion helper ─────────────────────── */
 let accN = 0;   // monotonically increasing counter so every accordion instance gets a unique DOM id
-function accordion(label, inner) {
+function accordion(label, inner) {   // a collapsible panel with a title and some content
   const id = `acc${++accN}`;   // e.g. "acc1", "acc2" — must be unique or Bootstrap's collapse toggle breaks
   return `
     <div class="accordion accordion-flush mt-2" style="border:1px solid var(--bs-border-color);border-radius:.5rem;overflow:hidden">
@@ -454,17 +454,17 @@ function accordion(label, inner) {
 /* ── Submit ──────────────────────────────────────────── */
 let busy = false;   // guards against double-submit while a request is in flight
 
-async function submit() {
-  const q = inputEl.value.trim();
-  if (!q || busy) return;
+async function submit() {   // send the typed question to the server
+  const q = inputEl.value.trim();   // the question, without stray spaces
+  if (!q || busy) return;   // ignore an empty box or a double click
 
-  busy = true;
-  sendBtn.disabled = true;
-  inputEl.value = "";
+  busy = true;   // block more sends until this one finishes
+  sendBtn.disabled = true;   // grey out the send button
+  inputEl.value = "";   // clear the box
   inputEl.style.height = "auto";   // collapse the textarea back to one line
 
   document.getElementById("emptyState")?.remove();   // only present before the first message
-  const feed = document.getElementById("messages");
+  const feed = document.getElementById("messages");   // the chat area
 
   // User bubble — rendered immediately, before the network round-trip below
   feed.insertAdjacentHTML("beforeend", `
@@ -482,53 +482,53 @@ async function submit() {
         <div class="thinking"><span></span><span></span><span></span></div>
       </div>
     </div>`);
-  scrollBottom();
+  scrollBottom();   // show the newest message
 
-  try {
-    const r = await fetch("/api/query/", {
+  try {   // call the API
+    const r = await fetch("/api/query/", {   // send the question and chat id to the server
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: q, session_id: sessionId }),
     });
     document.getElementById(tid)?.remove();   // clear the thinking bubble now that we have a response
-    if (!r.ok) {
+    if (!r.ok) {   // the server reported a problem
       const err = await r.json().catch(() => ({ error: r.statusText }));   // body may not be JSON on some failures
-      addError(feed, err.error || "Request failed.");
+      addError(feed, err.error || "Request failed.");   // show its message in the chat
     } else {
-      addAnswer(feed, await r.json());
+      addAnswer(feed, await r.json());   // show the agent's answer
     }
   } catch {
-    document.getElementById(tid)?.remove();
-    addError(feed, "Could not reach the server. Is Django running?");
+    document.getElementById(tid)?.remove();   // remove the thinking bubble here too
+    addError(feed, "Could not reach the server. Is Django running?");   // tell the user the server cannot be reached
   }
 
-  busy = false;
+  busy = false;   // allow the next question
   sendBtn.disabled = inputEl.value.trim().length < 3;   // input is empty at this point, so this disables the button
-  scrollBottom();
+  scrollBottom();   // scroll to the newest message
 }
 
-function addAnswer(feed, d) {
+function addAnswer(feed, d) {   // draw the agent's answer with its plan, SQL and data
   let extras = "";   // accumulates the optional Plan/SQL/Data accordions below the main answer text
 
-  if (d.plan?.length) {
-    const items = d.plan.map(step => `<li>${esc(step)}</li>`).join("");
-    extras += accordion(
+  if (d.plan?.length) {   // only if the agent wrote a plan
+    const items = d.plan.map(step => `<li>${esc(step)}</li>`).join("");   // one list item per plan step
+    extras += accordion(   // add a collapsible Plan panel
       `<i class="bi bi-signpost-split me-1"></i>Plan &nbsp;<span class="badge bg-secondary">${d.plan.length} step${d.plan.length !== 1 ? "s" : ""}</span>`,
       `<ol class="mb-0 p-3 ps-4 small">${items}</ol>`
     );
   }
 
-  if (d.sql_queries?.length) {
-    const blocks = d.sql_queries.map(s =>
+  if (d.sql_queries?.length) {   // only if SQL was run
+    const blocks = d.sql_queries.map(s =>   // one highlighted block per query
       `<div class="sql-block p-2">${hlSQL(s)}</div>`).join("");
-    extras += accordion(
+    extras += accordion(   // add a collapsible SQL panel
       `<i class="bi bi-search me-1"></i>SQL &nbsp;<span class="badge bg-secondary">${d.sql_queries.length}</span>`,
       `<div class="p-2">${blocks}</div>`
     );
   }
 
-  if (d.data?.length) {
-    extras += accordion(
+  if (d.data?.length) {   // only if rows came back
+    extras += accordion(   // add a collapsible Data panel
       `<i class="bi bi-table me-1"></i>Data &nbsp;<span class="badge bg-secondary">${d.data.length} row${d.data.length !== 1 ? "s" : ""}</span>`,
       buildTable(d.data)
     );
@@ -560,7 +560,7 @@ function addAnswer(feed, d) {
     </div>`);
 }
 
-function addError(feed, msg) {
+function addError(feed, msg) {   // show an error message as a chat bubble
   feed.insertAdjacentHTML("beforeend", `
     <div class="msg bot">
       <div class="avatar bot">🤖</div>
@@ -571,16 +571,16 @@ function addError(feed, msg) {
 }
 
 /* ── Utils ───────────────────────────────────────────── */
-function esc(s) {
+function esc(s) {   // make text safe to put into HTML
   // Escapes HTML-significant characters before interpolating user/LLM text into innerHTML —
   // without this, a question or answer containing "<" could break the page's markup.
-  return String(s)
+  return String(s)   // start from plain text
     .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
     .replace(/\n/g,"<br>");   // preserve line breaks from the answer/question text
 }
 
-function scrollBottom() {
-  const m = document.getElementById("messages");
+function scrollBottom() {   // scroll the chat to the bottom
+  const m = document.getElementById("messages");   // the chat area
   m.scrollTop = m.scrollHeight;   // jump to the newest message
 }
 

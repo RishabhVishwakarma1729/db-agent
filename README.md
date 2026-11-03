@@ -168,7 +168,7 @@ LLM_PROVIDER=local
 LLM_MODEL=qwen2.5:7b
 ```
 
-Hardware reality check: a 7B model wants roughly 8 GB of free RAM. A machine with a few GB free can run `qwen2.5:3b`, but small models write noticeably worse SQL and are slow on a CPU, so expect the evaluation score to drop. The model must support **tool calling** (the Qwen 2.5, Llama 3.1 and gpt-oss families do).
+Hardware reality check: a 7B model wants roughly 8 GB of free RAM. A machine with a few GB free can run `qwen2.5:3b`, but small models write noticeably worse SQL and are slow on a CPU. Measured on the benchmark below: `qwen2.5:7b` scored 6/10 and `qwen2.5:3b` 4/10 on the core measure, against 7/10 for the cloud model. The model must support **tool calling** (the Qwen 2.5, Llama 3.1 and gpt-oss families do).
 
 The hosted demo cannot use a local model: free cloud hosts have no GPU and too little memory, so it runs on Groq.
 
@@ -207,9 +207,16 @@ db-agent/
 │   └── seed.py         # Seeds the SQLite DB with e-commerce data
 ├── eval/
 │   ├── gold_queries.json  # 10 benchmark Q&A pairs
-│   └── evaluate.py        # Execution accuracy scorer
+│   ├── evaluate.py        # Execution accuracy scorer (strict / values / core)
+│   ├── results.json       # Latest Groq run
+│   ├── results_local_*.json  # Local-model runs (Qwen 2.5 7B and 3B)
+│   └── kaggle/            # Runs the same scorer against local models on a free Kaggle GPU
+│       ├── hf_server.py       # OpenAI-compatible server around a Hugging Face model (tool calling)
+│       ├── build_bundle.py    # Packs code + database + wheels into an offline Kaggle bundle
+│       └── kernel.py          # The Kaggle script: start server, run scorer, save results
 ├── tests/
-│   └── test_llm.py        # Config, full agent loop against a stand-in local model server, SQL safety
+│   ├── test_llm.py        # Config, full agent loop against a stand-in local model server, SQL safety, grounding guard
+│   └── test_hf_server.py  # Tool-call parsing and the server's OpenAI protocol
 ├── manage.py
 ├── Dockerfile
 ├── docker-compose.yml
@@ -248,7 +255,24 @@ The scorer waits out a free tier's per-minute token cap instead of failing the q
 
 Core match was added after the first full run, once it was clear that strict matching marked correct answers wrong, so read it next to the stricter rows. Full per-question output is in `eval/results.json`.
 
-**Known weaknesses.** In two of the three misses (Q7, Q10) the model added a "completed orders only" filter that the question did not ask for, which changes the totals. In the third (Q6, "what percentage of orders are completed?") it answered exactly what was asked (47.81%), while the gold query returns the full breakdown by status. A smaller local model is expected to score lower than this.
+**Known weaknesses.** In two of the three misses (Q7, Q10) the model added a "completed orders only" filter that the question did not ask for, which changes the totals. In the third (Q6, "what percentage of orders are completed?") it answered exactly what was asked (47.81%), while the gold query returns the full breakdown by status.
+
+### Local models, same 10 questions
+
+The same script was run against two open models that run on your own hardware, so the cloud and local numbers are directly comparable:
+
+| Model | Where it ran | Answered | Strict | Values | Core | Avg LLM calls | Run time |
+|---|---|---|---|---|---|---|---|
+| `openai/gpt-oss-120b` (Groq cloud) | Groq | 10/10 | 2/10 | 3/10 | **7/10** | 3.2 | n/a (rate-limited) |
+| `qwen2.5:7b` (local) | 2 × Tesla T4 | 10/10 | 1/10 | 2/10 | **6/10** | 3.8 | 228 s |
+| `qwen2.5:3b` (local) | 2 × Tesla T4 | 9/10 | 1/10 | 2/10 | **4/10** | 5.6 | 474 s |
+
+What this shows, honestly:
+
+- A 7B model running locally gets close to the 120B cloud model on this small benchmark (6/10 against 7/10 on the lenient "core" measure). It is not better, and ten questions is a small sample, so one question either way moves the score by 10 points.
+- The 3B model is noticeably weaker: it looped on one question (ten failed queries) and never queried on another.
+- Neither local run was done with Ollama itself. They ran on Kaggle GPUs with no internet, through [`eval/kaggle/hf_server.py`](eval/kaggle/hf_server.py), a small server that wraps the Hugging Face weights of the same Qwen 2.5 models and speaks the same OpenAI-compatible protocol Ollama does (including ignoring `tool_choice`). The agent code path is identical; Ollama's own quantised builds may score slightly differently.
+- Full per-question output: [`eval/results_local_qwen2.5_7b.json`](eval/results_local_qwen2.5_7b.json) and [`eval/results_local_qwen2.5_3b.json`](eval/results_local_qwen2.5_3b.json). To repeat the run, `python eval/kaggle/build_bundle.py --help`.
 
 **Grounding guard.** On "how many orders per month in 2024?" the model once looked at the schema and three sample rows and then answered with numbers it had made up, never running a query. The agent now rejects any final answer from a conversation that has not yet executed a query and sends the model back to run SQL first (tested in `tests/test_llm.py`).
 

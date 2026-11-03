@@ -16,21 +16,21 @@ ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost 127.0.0.1 0.0.0.0").split(
 # Railway injects this for services with a generated public domain — add it
 # automatically so ALLOWED_HOSTS doesn't need manual upkeep after each deploy.
 _railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN")
-if _railway_domain:
-    ALLOWED_HOSTS.append(_railway_domain)
+if _railway_domain:  # running on Railway: allow its public domain
+    ALLOWED_HOSTS.append(_railway_domain)  # add it to the allowed hosts
 
 # Render sets this to the service's *.onrender.com hostname — same idea as
 # RAILWAY_PUBLIC_DOMAIN above, so Django doesn't 400 with DisallowedHost.
 _render_hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME")
-if _render_hostname:
-    ALLOWED_HOSTS.append(_render_hostname)
+if _render_hostname:  # running on Render: allow its public hostname
+    ALLOWED_HOSTS.append(_render_hostname)  # add it to the allowed hosts too
 
-INSTALLED_APPS = [
+INSTALLED_APPS = [  # the Django parts and our own app that are switched on
     "django.contrib.staticfiles",   # required for STATIC_URL below, even though we serve no local static assets
     "chat",                          # our one app: views, urls, templates for the whole product
 ]
 
-MIDDLEWARE = [
+MIDDLEWARE = [  # request/response filters, applied in this order
     "django.middleware.security.SecurityMiddleware",     # sets a few security-related response headers
     "django.middleware.common.CommonMiddleware",         # basic request/response housekeeping (e.g. URL normalisation)
     "django.middleware.clickjacking.XFrameOptionsMiddleware",  # blocks the site from being framed by other origins
@@ -38,7 +38,7 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"   # points to config/urls.py, which delegates to chat/urls.py
 
-TEMPLATES = [
+TEMPLATES = [  # how Django finds and renders HTML templates
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
         "DIRS": [],                # no project-level template dir — each app supplies its own

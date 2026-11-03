@@ -1,0 +1,168 @@
+{
+  "model": "qwen2.5:3b",
+  "provider": "local",
+  "summary": {
+    "total": 10,
+    "answered": 9,
+    "strict_match": 1,
+    "values_match": 2,
+    "core_match": 4,
+    "avg_iterations": 5.6
+  },
+  "results": [
+    {
+      "id": 1,
+      "question": "Which product category has the highest total revenue?",
+      "answered": false,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 10,
+      "sql_queries": [
+        "SELECT * FROM orders LIMIT 3;",
+        "SELECT * FROM products LIMIT 3;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;",
+        "SELECT p.category, SUM(o.total_amount) AS total_revenue FROM orders o JOIN products p ON o.product_id = p.id GROUP BY p.category ORDER BY total_revenue DESC LIMIT 1;"
+      ],
+      "error": null
+    },
+    {
+      "id": 2,
+      "question": "Who are the top 5 customers by total spending?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 6,
+      "sql_queries": [],
+      "error": null
+    },
+    {
+      "id": 3,
+      "question": "What is the average order value per country?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 5,
+      "sql_queries": [
+        "SELECT DISTINCT country FROM orders",
+        "SELECT AVG(total_amount) AS avg_order_value, country FROM orders GROUP BY country",
+        "SELECT AVG(total_amount) AS avg_order_value, o.country FROM orders o JOIN countries c ON o.country_id = c.id GROUP BY o.country",
+        "SELECT AVG(total_amount) AS avg_order_value, country FROM orders GROUP BY country",
+        "SELECT AVG(total_amount) AS avg_order_value, country FROM orders GROUP BY country",
+        "SELECT AVG(total_amount) AS avg_order_value, country FROM orders GROUP BY country"
+      ],
+      "error": null
+    },
+    {
+      "id": 4,
+      "question": "Which products have an average rating below 3?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT p.name AS product_name, AVG(r.rating) AS avg_rating FROM products p JOIN order_items oi ON p.id = oi.product_id JOIN orders o ON oi.order_id = o.id JOIN reviews r ON p.id = r.product_id GROUP BY p.name HAVING AVG(r.rating) < 3;"
+      ],
+      "error": null
+    },
+    {
+      "id": 5,
+      "question": "How many orders were placed each month in 2024?",
+      "answered": true,
+      "exec_match": true,
+      "strict_match": true,
+      "core_match": true,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT strftime('%Y-%m', order_date) AS month, COUNT(*) AS order_count FROM orders WHERE strftime('%Y', order_date) = '2024' GROUP BY month ORDER BY month"
+      ],
+      "error": null
+    },
+    {
+      "id": 6,
+      "question": "What percentage of orders are completed?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 6,
+      "sql_queries": [
+        "SELECT COUNT(*) AS total_orders FROM orders WHERE status = 'completed';",
+        "SELECT COUNT(*) AS total_orders FROM orders;",
+        "SELECT CAST(COUNT(*) AS REAL) * 100 / (SELECT total_orders FROM orders) FROM orders WHERE status = 'completed';",
+        "SELECT CAST(COUNT(*) AS REAL) * 100 / (SELECT total_orders FROM orders) AS completion_percentage FROM orders WHERE status = 'completed';",
+        "SELECT CAST(COUNT(*) AS REAL) * 100 / (SELECT COUNT(*) FROM orders) FROM orders WHERE status = 'completed';"
+      ],
+      "error": null
+    },
+    {
+      "id": 7,
+      "question": "What are the top 3 best-selling products by quantity sold?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT product_id, SUM(quantity_sold) AS total_quantity FROM sales GROUP BY product_id ORDER BY total_quantity DESC LIMIT 3",
+        "SELECT product_id, SUM(quantity) AS total_quantity FROM order_items GROUP BY product_id ORDER BY total_quantity DESC LIMIT 3"
+      ],
+      "error": null
+    },
+    {
+      "id": 8,
+      "question": "Which customers have placed more than 5 orders?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 6,
+      "sql_queries": [
+        "SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(order_id) > 5",
+        "SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(order_id) > 5",
+        "SELECT customer_id FROM order_items GROUP BY customer_id HAVING COUNT(order_id) > 5",
+        "SELECT o.customer_id FROM orders o JOIN order_items oi ON o.id = oi.order_id GROUP BY o.customer_id HAVING COUNT(oi.order_id) > 5"
+      ],
+      "error": null
+    },
+    {
+      "id": 9,
+      "question": "Which city has the most Premium segment customers?",
+      "answered": true,
+      "exec_match": true,
+      "strict_match": false,
+      "core_match": true,
+      "iterations": 4,
+      "sql_queries": [
+        "SELECT city, COUNT(*) AS num_customers FROM customers WHERE segment = 'Premium' GROUP BY city ORDER BY num_customers DESC LIMIT 1"
+      ],
+      "error": null
+    },
+    {
+      "id": 10,
+      "question": "What is the total revenue and number of orders for each product category in 2024?",
+      "answered": true,
+      "exec_match": false,
+      "strict_match": false,
+      "core_match": false,
+      "iterations": 7,
+      "sql_queries": [
+        "SELECT pc.category_id, pc.category_name, SUM(o.order_total) AS total_revenue, COUNT(o.order_id) AS num_orders FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.product_category_id = pc.category_id WHERE YEAR(o.order_date) = 2024 GROUP BY pc.category_id, pc.category_name ORDER BY pc.category_name",
+        "SELECT pc.category_id, pc.category_name, SUM(o.order_total) AS total_revenue, COUNT(o.order_id) AS num_orders FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.product_category_id = pc.category_id WHERE YEAR(o.order_date) = 2024 GROUP BY pc.category_id, pc.category_name ORDER BY pc.category_name",
+        "SELECT pc.category_id, pc.category_name, SUM(o.order_total) AS total_revenue, COUNT(o.order_id) AS num_orders FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id WHERE YEAR(o.order_date) = 2024 GROUP BY p.product_category_id ORDER BY pc.category_name",
+        "SELECT pc.category_name, SUM(o.order_total) AS total_revenue, COUNT(o.order_id) AS num_orders FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.product_category_id = pc.category_id WHERE YEAR(o.order_date) = 2024 GROUP BY pc.category_name ORDER BY pc.category_name",
+        "SELECT pc.category_name, SUM(o.order_total) AS total_revenue, COUNT(o.order_id) AS num_orders FROM orders o JOIN order_items oi ON o.order_id = oi.order_id JOIN products p ON oi.product_id = p.product_id JOIN product_categories pc ON p.product_category_id = pc.category_id WHERE YEAR(o.order_date) = 2024 GROUP BY pc.category_name ORDER BY pc.category_name"
+      ],
+      "error": null
+    }
+  ]
+}

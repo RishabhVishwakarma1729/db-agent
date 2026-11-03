@@ -48,64 +48,64 @@ from src.agent import DatabaseAgent    # the ReAct agent under test
 GOLD_PATH = Path(__file__).parent / "gold_queries.json"   # 10 question/gold-SQL pairs
 
 
-def _value(v) -> str:
+def _value(v) -> str:  # make one cell comparable
     """Make one cell comparable: numbers are rounded to 2 decimals (12 == 12.0 == 12.00)."""
-    if isinstance(v, bool) or v is None:
-        return str(v)
-    if isinstance(v, (int, float)):
-        return f"{float(v):.2f}"
-    return str(v).strip()
+    if isinstance(v, bool) or v is None:  # booleans and NULLs are compared as plain text
+        return str(v)  # keep them as text, e.g. 'None'
+    if isinstance(v, (int, float)):  # numbers: compare by value, not by type
+        return f"{float(v):.2f}"  # two decimals, so 12, 12.0 and 12.00 all match
+    return str(v).strip()  # text: ignore stray spaces around it
 
 
-def normalise_strict(rows: list[dict]) -> list[frozenset]:
+def normalise_strict(rows: list[dict]) -> list[frozenset]:  # the original strict rule (column names must match too)
     """Old rule: each row = set of (column name, value) pairs, so column names must match too."""
-    return [frozenset((k, str(v)) for k, v in row.items()) for row in rows]
+    return [frozenset((k, str(v)) for k, v in row.items()) for row in rows]  # each row becomes a set of (column, value) pairs
 
 
-def normalise_values(rows: list[dict]) -> Counter:
+def normalise_values(rows: list[dict]) -> Counter:  # the fairer rule: only the values matter
     """
     New rule: each row = its values only, sorted so column order does not matter,
     and the whole result = a multiset of rows so row order does not matter either.
     """
-    return Counter(tuple(sorted(_value(v) for v in row.values())) for row in rows)
+    return Counter(tuple(sorted(_value(v) for v in row.values())) for row in rows)  # sort each row's values, then count how many identical rows there are
 
 
-def core_match(gold_rows: list[dict], agent_rows: list[dict]) -> bool:
+def core_match(gold_rows: list[dict], agent_rows: list[dict]) -> bool:  # lenient check: was what the question asked for answered correctly?
     """
     Lenient screen: same number of rows, and for each agent row every value in its
     non-id columns is found in one (distinct) gold row. Extra columns in the gold row
     and extra id columns in the agent row are both ignored. See the module docstring.
     """
-    if not gold_rows or not agent_rows or len(gold_rows) != len(agent_rows):
-        return False
+    if not gold_rows or not agent_rows or len(gold_rows) != len(agent_rows):  # no rows, or a different number of rows, means a different answer
+        return False  # so it cannot match
     unmatched = [Counter(_value(v) for v in row.values()) for row in gold_rows]   # gold rows still available
-    for row in agent_rows:
-        values = Counter(_value(v) for col, v in row.items()
+    for row in agent_rows:  # check each of the agent's rows
+        values = Counter(_value(v) for col, v in row.items()  # its values, ignoring id columns
                          if col.lower() != "id" and not col.lower().endswith("_id"))
-        if not values:
-            return False
-        for i, gold_values in enumerate(unmatched):
+        if not values:  # nothing left once the ids are dropped
+            return False  # so there is nothing to compare
+        for i, gold_values in enumerate(unmatched):  # look for an unused gold row that contains all of these values
             if not (values - gold_values):          # every agent value is accounted for by this gold row
-                unmatched.pop(i)
-                break
+                unmatched.pop(i)  # use up that gold row so it cannot match twice
+                break  # this agent row is accounted for, move to the next one
         else:
-            return False
-    return True
+            return False  # no gold row fits this agent row
+    return True  # every agent row matched a different gold row
 
 
-def run_evaluation() -> None:
+def run_evaluation() -> None:  # run every gold question and print and save the scores
     db = Database()                # one shared SQLite connection wrapper for all 10 questions
     agent = DatabaseAgent(db=db)   # one shared agent — session_id below keeps questions independent
-    pause = float(os.getenv("EVAL_PAUSE_SECONDS", "0") or 0)
+    pause = float(os.getenv("EVAL_PAUSE_SECONDS", "0") or 0)  # optional pause between questions (for free-tier rate limits)
 
-    with open(GOLD_PATH, encoding="utf-8") as f:
+    with open(GOLD_PATH, encoding="utf-8") as f:  # load the gold questions
         gold_set = json.load(f)    # list of {"id", "question", "gold_sql"} dicts
 
     results = []   # accumulate one summary dict per question, written to results.json at the end
-    print(f"\nModel under test: {agent.config.label}  ({agent.config.base_url})")
-    print(f"Running evaluation on {len(gold_set)} questions...\n{'='*60}")
+    print(f"\nModel under test: {agent.config.label}  ({agent.config.base_url})")  # say which model is being tested
+    print(f"Running evaluation on {len(gold_set)} questions...\n{'='*60}")  # announce the start
 
-    for item in gold_set:
+    for item in gold_set:  # one question at a time
         qid = item["id"]                # question number, used for logging and session_id
         question = item["question"]     # plain-English question given to the agent
         gold_sql = item["gold_sql"]     # hand-written "correct" SQL for this question
@@ -119,32 +119,32 @@ def run_evaluation() -> None:
         # unrelated prior questions leak into each other's context.
         # A model/server failure on one question is recorded, not fatal to the whole run.
         error = None
-        try:
-            for attempt in range(3):
-                try:
-                    response = agent.query(question, session_id=f"eval-{qid}-{attempt}")
-                    break
+        try:  # a model-server failure on one question must not stop the whole run
+            for attempt in range(3):  # up to three tries per question
+                try:  # ask the agent
+                    response = agent.query(question, session_id=f"eval-{qid}-{attempt}")  # a new session id on every try, so a retry starts from a clean chat
+                    break  # it worked, stop retrying
                 except RateLimitError:
                     # Free tiers cap tokens per MINUTE (Groq: 8,000 for this model, roughly one
                     # question's worth). Wait for the window to reset, then ask again.
                     if attempt == 2:
-                        raise
-                    print(f"     rate limit reached on Q{qid}; waiting 65 s before retrying...")
-                    time.sleep(65)
+                        raise  # third failure: give up and record the error
+                    print(f"     rate limit reached on Q{qid}; waiting 65 s before retrying...")  # tell the user we are waiting
+                    time.sleep(65)  # wait for the per-minute token window to reset
             agent_rows = response.data      # rows from the agent's own last executed SELECT
             answered = response.success and bool(response.answer)   # did the agent produce any answer at all?
-            iterations, sql_queries = response.iterations, response.sql_queries
+            iterations, sql_queries = response.iterations, response.sql_queries  # remember how many steps and which SQL were used
         except OpenAIError as e:
-            error = f"{type(e).__name__}: {str(e)[:200]}"
-            agent_rows, answered, iterations, sql_queries = [], False, 0, []
+            error = f"{type(e).__name__}: {str(e)[:200]}"  # record what went wrong, shortened
+            agent_rows, answered, iterations, sql_queries = [], False, 0, []  # a question that errored counts as unanswered, with no rows
 
         # Execution accuracy, both ways (see the module docstring)
         both_have_rows = bool(gold_rows) and bool(agent_rows)
-        values_match = both_have_rows and normalise_values(gold_rows) == normalise_values(agent_rows)
-        strict_match = both_have_rows and normalise_strict(gold_rows) == normalise_strict(agent_rows)
-        core = core_match(gold_rows, agent_rows)
+        values_match = both_have_rows and normalise_values(gold_rows) == normalise_values(agent_rows)  # same values as the gold result?
+        strict_match = both_have_rows and normalise_strict(gold_rows) == normalise_strict(agent_rows)  # same values and the same column names?
+        core = core_match(gold_rows, agent_rows)  # was the core answer right?
 
-        results.append(
+        results.append(  # keep this question's outcome for the summary
             {
                 "id": qid,
                 "question": question,
@@ -160,14 +160,14 @@ def run_evaluation() -> None:
 
         # Status: ✅ values match, ☑ core answer right (extras differ), 💬 answered but wrong, ❌ no answer
         status = "✅" if values_match else ("☑ " if core else ("💬" if answered else "❌"))
-        print(f"{status} Q{qid}: {question[:60]}")
-        print(f"     Iterations: {iterations} | SQL attempts: {len(sql_queries)}"
+        print(f"{status} Q{qid}: {question[:60]}")  # one line per question
+        print(f"     Iterations: {iterations} | SQL attempts: {len(sql_queries)}"  # how many model calls it took (and any error)
               + (f" | ERROR: {error}" if error else ""))
-        if sql_queries:
+        if sql_queries:  # show the last SQL the agent tried
             print(f"     Last SQL: {sql_queries[-1][:80]}...")   # preview only — full SQL is in results.json
-        print()
-        if pause:
-            time.sleep(pause)
+        print()  # a blank line between questions
+        if pause:  # pause only if one was asked for
+            time.sleep(pause)  # give the rate-limit window time to reset
 
     # ── Summary ────────────────────────────────────────────────────────────────
     total = len(results)
@@ -177,20 +177,20 @@ def run_evaluation() -> None:
     core_acc = sum(r["core_match"] for r in results)         # what was asked is right, extras ignored
     avg_iter = sum(r["iterations"] for r in results) / total  # mean LLM calls per question
 
-    print("=" * 60)
-    print("EVALUATION SUMMARY")
-    print(f"  Model           : {agent.config.label}")
-    print(f"  Total questions : {total}")
-    print(f"  Answer rate     : {answered_count}/{total} ({100*answered_count/total:.0f}%)")
-    print(f"  Strict match    : {strict_acc}/{total} ({100*strict_acc/total:.0f}%)   (same values AND column names)")
-    print(f"  Values match    : {values_acc}/{total} ({100*values_acc/total:.0f}%)   (same values, every gold column)")
-    print(f"  Core match      : {core_acc}/{total} ({100*core_acc/total:.0f}%)   (what was asked is right; extra columns ignored)")
-    print(f"  Avg iterations  : {avg_iter:.1f}")
-    print("=" * 60)
+    print("=" * 60)  # divider line
+    print("EVALUATION SUMMARY")  # title
+    print(f"  Model           : {agent.config.label}")  # which model was tested
+    print(f"  Total questions : {total}")  # how many questions
+    print(f"  Answer rate     : {answered_count}/{total} ({100*answered_count/total:.0f}%)")  # how many got an answer at all
+    print(f"  Strict match    : {strict_acc}/{total} ({100*strict_acc/total:.0f}%)   (same values AND column names)")  # the strictest score
+    print(f"  Values match    : {values_acc}/{total} ({100*values_acc/total:.0f}%)   (same values, every gold column)")  # the middle score
+    print(f"  Core match      : {core_acc}/{total} ({100*core_acc/total:.0f}%)   (what was asked is right; extra columns ignored)")  # the most lenient score
+    print(f"  Avg iterations  : {avg_iter:.1f}")  # average number of model calls per question
+    print("=" * 60)  # closing divider
 
     # Save results — lets you diff runs over time or inspect a failing question in detail
     out_path = Path(__file__).parent / "results.json"
-    payload = {
+    payload = {  # everything that is saved to results.json
         "model": agent.config.model,
         "provider": agent.config.provider,
         "summary": {"total": total, "answered": answered_count, "strict_match": strict_acc,
@@ -198,10 +198,10 @@ def run_evaluation() -> None:
                     "avg_iterations": round(avg_iter, 2)},
         "results": results,
     }
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
-    print(f"\nDetailed results saved to {out_path}")
+    with open(out_path, "w", encoding="utf-8") as f:  # write the results file
+        json.dump(payload, f, indent=2, ensure_ascii=False)  # pretty-printed so changes show up clearly in Git
+    print(f"\nDetailed results saved to {out_path}")  # tell the user where the file is
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # run only when executed directly
     run_evaluation()   # only run when invoked directly (`python eval/evaluate.py`), not on import
