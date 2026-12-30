@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "db-agent: natural language to SQL, built from scratch"
+type: software
+authors:
+  - family-names: Vishwakarma
+    given-names: Rishabh
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/RishabhVishwakarma1729/db-agent"
